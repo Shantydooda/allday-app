@@ -12,6 +12,7 @@
 import prisma from "../db.server";
 import type { Person, Workspace } from "@prisma/client";
 import { Prisma } from "@prisma/client";
+import { recordRedemptions } from "../services/referral.server";
 
 export async function ensureWorkspace(shopDomain: string): Promise<Workspace> {
   return prisma.workspace.upsert({
@@ -35,7 +36,7 @@ export interface RecordEventArgs {
   workspaceId: string;
   shopDomain: string;
   topic: string;
-  resourceType: "order" | "customer" | "shop";
+  resourceType: "order" | "customer" | "shop" | "redemption";
   resourceId: string;
   resourceUpdatedAt: string | null | undefined;
   payload: unknown;
@@ -221,6 +222,21 @@ export async function ingestOrder(args: {
   });
 
   if (person) await recomputeOrderStats(workspaceId, person.id);
+
+  // Attribution (referrals spec): if this order redeemed one of our codes,
+  // write a referral/redemption event linked to the referrer. Idempotent
+  // via its own dedupe key; never allowed to fail the ingest.
+  try {
+    await recordRedemptions({
+      workspaceId,
+      shopDomain,
+      order,
+      redeemerPersonId: person?.id ?? null,
+    });
+  } catch (error) {
+    console.error(`Redemption matching failed for order ${resourceId}`, error);
+  }
+
   return { event, person };
 }
 

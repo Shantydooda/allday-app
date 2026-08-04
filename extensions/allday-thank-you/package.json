@@ -1,0 +1,10 @@
+{
+  "name": "allday-thank-you",
+  "private": true,
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@shopify/ui-extensions": "2025.1.x",
+    "@shopify/ui-extensions-react": "2025.1.x",
+    "react": "^18.2.0"
+  }
+}

@@ -21,15 +21,21 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
   const workspace = await ensureWorkspace(session.shop);
 
-  const [persons, events, consentReceipts] = await Promise.all([
-    prisma.person.count({ where: { workspaceId: workspace.id } }),
-    prisma.event.count({ where: { workspaceId: workspace.id } }),
-    prisma.consentReceipt.count({ where: { workspaceId: workspace.id } }),
-  ]);
+  const [persons, events, consentReceipts, referralCodes, optIns, redemptions] =
+    await Promise.all([
+      prisma.person.count({ where: { workspaceId: workspace.id } }),
+      prisma.event.count({ where: { workspaceId: workspace.id } }),
+      prisma.consentReceipt.count({ where: { workspaceId: workspace.id } }),
+      prisma.referralCode.count({ where: { workspaceId: workspace.id } }),
+      prisma.identityLink.count({ where: { workspaceId: workspace.id } }),
+      prisma.event.count({
+        where: { workspaceId: workspace.id, topic: "referral/redemption" },
+      }),
+    ]);
 
   return {
     shop: session.shop,
-    counts: { persons, events, consentReceipts },
+    counts: { persons, events, consentReceipts, referralCodes, optIns, redemptions },
     backfill: {
       status: workspace.backfillStatus,
       startedAt: workspace.backfillStartedAt,
@@ -109,6 +115,30 @@ export default function Index() {
                     </Text>
                     <Text as="p" tone="subdued">
                       consent receipts
+                    </Text>
+                  </BlockStack>
+                  <BlockStack gap="100">
+                    <Text as="p" variant="headingXl">
+                      {counts.referralCodes}
+                    </Text>
+                    <Text as="p" tone="subdued">
+                      referral codes
+                    </Text>
+                  </BlockStack>
+                  <BlockStack gap="100">
+                    <Text as="p" variant="headingXl">
+                      {counts.optIns}
+                    </Text>
+                    <Text as="p" tone="subdued">
+                      social opt-ins
+                    </Text>
+                  </BlockStack>
+                  <BlockStack gap="100">
+                    <Text as="p" variant="headingXl">
+                      {counts.redemptions}
+                    </Text>
+                    <Text as="p" tone="subdued">
+                      redemptions
                     </Text>
                   </BlockStack>
                 </InlineStack>

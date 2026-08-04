@@ -1,0 +1,13 @@
+api_version = "2025-01"
+
+[[extensions]]
+name = "allday-thank-you"
+handle = "allday-thank-you"
+type = "ui_extension"
+
+  [extensions.capabilities]
+  network_access = true
+
+  [[extensions.targeting]]
+  module = "./src/Checkout.tsx"
+  target = "purchase.thank-you.block.render"

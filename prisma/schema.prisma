@@ -46,9 +46,16 @@ model Workspace {
   backfillCompletedAt DateTime?
   backfillError       String?
 
+  // Referral program settings (merchant-configurable — referrals spec)
+  referralEnabled       Boolean @default(true)
+  referralDiscountType  String  @default("percentage") // percentage | fixed_amount | free_shipping
+  referralDiscountValue Decimal @default(10) @db.Decimal(10, 2) // % or amount in shop currency
+
   persons         Person[]
   events          Event[]
   consentReceipts ConsentReceipt[]
+  referralCodes   ReferralCode[]
+  identityLinks   IdentityLink[]
 }
 
 /// The records table's subject: one row per known human.
@@ -76,9 +83,55 @@ model Person {
 
   events          Event[]
   consentReceipts ConsentReceipt[]
+  referralCodes   ReferralCode[]
+  identityLinks   IdentityLink[]
 
   @@unique([workspaceId, shopifyCustomerId])
   @@index([workspaceId, email])
+}
+
+/// The earned-identity lane's primitive: one personal code per person.
+/// The code IS the person (referrals spec §2) — it's also a real Shopify
+/// discount code, so redemption arrives deterministically via orders webhooks.
+model ReferralCode {
+  id            String    @id @default(cuid())
+  workspaceId   String
+  workspace     Workspace @relation(fields: [workspaceId], references: [id])
+  personId      String
+  person        Person    @relation(fields: [personId], references: [id])
+
+  code          String // uppercase, e.g. SHANT10
+  discountId    String? // gid of the Shopify DiscountCodeNode
+  discountType  String // percentage | fixed_amount | free_shipping (at issuance time)
+  discountValue Decimal   @db.Decimal(10, 2)
+  orderId       String? // order that triggered issuance
+
+  createdAt     DateTime  @default(now())
+
+  @@unique([workspaceId, code])
+  @@unique([workspaceId, personId])
+}
+
+/// A declared social identity (opt-in lane). Immutable-ish: status moves
+/// pending_confirmation → asserted (on email confirm, later) or rejected.
+model IdentityLink {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id])
+  personId    String
+  person      Person    @relation(fields: [personId], references: [id])
+
+  platform    String // instagram | tiktok | youtube | other
+  handle      String // normalized, no leading @
+  method      String    @default("checkout_optin")
+  status      String    @default("pending_confirmation") // pending_confirmation | asserted | rejected
+  orderId     String?
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([workspaceId, personId, platform, handle])
+  @@index([workspaceId, status])
 }
 
 /// Append-only event stream. Raw payload preserved; never updated, never deleted

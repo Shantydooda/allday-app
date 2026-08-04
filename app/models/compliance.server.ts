@@ -69,6 +69,8 @@ export async function handleCustomersRedact(shopDomain: string, payload: any) {
     });
   }
 
+  let redactedCodes: { code: string; discountId: string | null }[] = [];
+
   if (person) {
     // Null the PII, keep the row (attribution stats survive, identity does not)
     await prisma.person.update({
@@ -87,6 +89,23 @@ export async function handleCustomersRedact(shopDomain: string, payload: any) {
       where: { workspaceId: workspace.id, personId: person.id },
       data: { payload: { redacted: true } },
     });
+    // Declared social identities are PII — delete them outright.
+    await prisma.identityLink.deleteMany({
+      where: { workspaceId: workspace.id, personId: person.id },
+    });
+    // The referral code is name-derived (SHANT10) — PII too. Delete the row
+    // and remember the Shopify discount id in the receipt: at redact time
+    // (often post-uninstall) there may be no API session to deactivate it,
+    // so it's surfaced as a manual cleanup item.
+    redactedCodes = await prisma.referralCode.findMany({
+      where: { workspaceId: workspace.id, personId: person.id },
+      select: { code: true, discountId: true },
+    });
+    if (redactedCodes.length > 0) {
+      await prisma.referralCode.deleteMany({
+        where: { workspaceId: workspace.id, personId: person.id },
+      });
+    }
   }
 
   await prisma.consentReceipt.create({
@@ -99,6 +118,9 @@ export async function handleCustomersRedact(shopDomain: string, payload: any) {
         shopDomain,
         shopifyCustomerId: customerId,
         personFound: Boolean(person),
+        // Shopify-side discounts that may still carry the name-derived code;
+        // deactivate manually if no API session existed at redact time.
+        shopifyDiscountsToDeactivate: redactedCodes,
         receivedAt: new Date().toISOString(),
       },
     },
@@ -111,10 +133,13 @@ export async function handleShopRedact(shopDomain: string) {
   });
   if (!workspace) return;
 
-  const [events, persons] = await prisma.$transaction([
-    prisma.event.deleteMany({ where: { workspaceId: workspace.id } }),
-    prisma.person.deleteMany({ where: { workspaceId: workspace.id } }),
-  ]);
+  const [events, identityLinks, referralCodes, persons] =
+    await prisma.$transaction([
+      prisma.event.deleteMany({ where: { workspaceId: workspace.id } }),
+      prisma.identityLink.deleteMany({ where: { workspaceId: workspace.id } }),
+      prisma.referralCode.deleteMany({ where: { workspaceId: workspace.id } }),
+      prisma.person.deleteMany({ where: { workspaceId: workspace.id } }),
+    ]);
 
   await prisma.consentReceipt.create({
     data: {
@@ -124,6 +149,8 @@ export async function handleShopRedact(shopDomain: string) {
       evidence: {
         shopDomain,
         eventsDeleted: events.count,
+        identityLinksDeleted: identityLinks.count,
+        referralCodesDeleted: referralCodes.count,
         personsDeleted: persons.count,
         receivedAt: new Date().toISOString(),
       },

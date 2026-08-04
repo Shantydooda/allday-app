@@ -12,6 +12,13 @@ scopes = "read_orders,read_customers,write_discounts,read_products"
 [auth]
 redirect_urls = [ "https://example.com/api/auth" ]
 
+# Thank-you extension talks to the app through the app proxy on the shop's
+# own domain (no hardcoded tunnel URLs in the extension bundle).
+[app_proxy]
+url = "https://example.com/proxy"
+subpath = "allday"
+prefix = "apps"
+
 [webhooks]
 api_version = "2026-10"
 
