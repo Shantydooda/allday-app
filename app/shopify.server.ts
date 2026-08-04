@@ -6,8 +6,18 @@ import {
 } from "@shopify/shopify-app-remix/server";
 import { PrismaSessionStorage } from "@shopify/shopify-app-session-storage-prisma";
 import prisma from "./db.server";
+import { runBackfill } from "./services/backfill.server";
 
 const shopify = shopifyApp({
+  hooks: {
+    // Backfill on install (build spec §2): fire-and-forget so the OAuth
+    // redirect is never blocked; status is tracked on the workspace row.
+    afterAuth: async ({ session, admin }) => {
+      void runBackfill(session.shop, admin.graphql).catch((error) =>
+        console.error(`afterAuth backfill failed for ${session.shop}`, error),
+      );
+    },
+  },
   apiKey: process.env.SHOPIFY_API_KEY,
   apiSecretKey: process.env.SHOPIFY_API_SECRET || "",
   apiVersion: ApiVersion.January25,

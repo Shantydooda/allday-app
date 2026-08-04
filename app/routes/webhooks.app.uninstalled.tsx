@@ -13,5 +13,11 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     await db.session.deleteMany({ where: { shop } });
   }
 
+  // Mark the workspace; data is retained until shop/redact arrives (48h later).
+  await db.workspace.updateMany({
+    where: { shopDomain: shop },
+    data: { uninstalledAt: new Date() },
+  });
+
   return new Response();
 };

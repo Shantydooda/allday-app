@@ -1,16 +1,13 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
+// Prisma schema for allday — walking skeleton
+// Datasource is Postgres (Neon). DATABASE_URL lives in .env (never committed).
 
 generator client {
   provider = "prisma-client-js"
 }
 
-// Note that some adapters may set a maximum length for the String type by default, please ensure your strings are long
-// enough when changing adapters.
-// See https://www.prisma.io/docs/orm/reference/prisma-schema-reference#string for more information
 datasource db {
-  provider = "sqlite"
-  url      = "file:dev.sqlite"
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
 }
 
 model Session {
@@ -31,4 +28,98 @@ model Session {
   emailVerified       Boolean?  @default(false)
   refreshToken        String?
   refreshTokenExpires DateTime?
+}
+
+/// One workspace per installed shop. Platform-agnostic by construction:
+/// `shopDomain` is the Shopify binding; future non-Shopify workspaces key differently.
+model Workspace {
+  id                  String    @id @default(cuid())
+  shopDomain          String    @unique
+  name                String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  uninstalledAt       DateTime?
+
+  // Backfill bookkeeping (idempotent + resumable — build spec §2)
+  backfillStatus      String    @default("pending") // pending | running | completed | failed
+  backfillStartedAt   DateTime?
+  backfillCompletedAt DateTime?
+  backfillError       String?
+
+  persons         Person[]
+  events          Event[]
+  consentReceipts ConsentReceipt[]
+}
+
+/// The records table's subject: one row per known human.
+/// Upserted from order/customer events; keyed by Shopify customer id first, email second.
+model Person {
+  id                String    @id @default(cuid())
+  workspaceId       String
+  workspace         Workspace @relation(fields: [workspaceId], references: [id])
+
+  shopifyCustomerId String? // numeric id as string (legacyResourceId)
+  email             String?
+  phone             String?
+  firstName         String?
+  lastName          String?
+
+  ordersCount       Int       @default(0)
+  totalSpent        Decimal   @default(0) @db.Decimal(14, 2)
+  currency          String?
+
+  firstSeenAt       DateTime  @default(now())
+  lastSeenAt        DateTime  @default(now())
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  redactedAt        DateTime? // set by customers/redact; PII fields are nulled
+
+  events          Event[]
+  consentReceipts ConsentReceipt[]
+
+  @@unique([workspaceId, shopifyCustomerId])
+  @@index([workspaceId, email])
+}
+
+/// Append-only event stream. Raw payload preserved; never updated, never deleted
+/// (except shop/redact). Dedupe key collapses Shopify webhook retries and
+/// webhook/backfill overlap: shop_id + resource_id + updated_at (build spec §2).
+model Event {
+  id           String    @id @default(cuid())
+  workspaceId  String
+  workspace    Workspace @relation(fields: [workspaceId], references: [id])
+
+  topic        String // e.g. orders/create, orders/updated, backfill/order, backfill/customer
+  shopDomain   String
+  resourceType String // order | customer | shop
+  resourceId   String // Shopify numeric id as string
+  dedupeKey    String    @unique // `${shopDomain}:${resourceType}:${resourceId}:${resourceUpdatedAt}`
+  payload      Json
+
+  personId     String?
+  person       Person?   @relation(fields: [personId], references: [id])
+
+  receivedAt   DateTime  @default(now())
+
+  @@index([workspaceId, resourceType, resourceId])
+  @@index([workspaceId, receivedAt])
+}
+
+/// Immutable consent/compliance evidence. Rows are only ever inserted —
+/// there is deliberately no update path in application code.
+model ConsentReceipt {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id])
+  personId    String?
+  person      Person?   @relation(fields: [personId], references: [id])
+
+  action      String // e.g. customers_data_request | customers_redact | shop_redact | optin_submitted (later)
+  textVersion String?
+  scopes      String[]
+  evidence    Json
+
+  createdAt   DateTime  @default(now())
+
+  @@index([workspaceId, action])
 }
