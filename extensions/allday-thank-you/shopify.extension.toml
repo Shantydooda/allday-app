@@ -1,8 +1,9 @@
-api_version = "2025-01"
+api_version = "2025-07"
 
 [[extensions]]
 name = "allday-thank-you"
 handle = "allday-thank-you"
+uid = "fc9dcc13-07bb-0a8c-d4cf-83e628e5fea054528f54"
 type = "ui_extension"
 
   [extensions.capabilities]
