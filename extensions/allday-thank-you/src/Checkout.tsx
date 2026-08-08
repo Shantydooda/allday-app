@@ -1,190 +1,67 @@
-import { useEffect, useState } from "react";
 import {
   reactExtension,
   useApi,
-  useShop,
   useSubscription,
   BlockStack,
-  InlineStack,
   Heading,
-  Text,
   TextBlock,
-  Button,
   Link,
-  TextField,
-  Select,
+  Text,
 } from "@shopify/ui-extensions-react/checkout";
 
 /**
- * The thank-you card (build spec §5): code first (the gift, renders for
- * everyone), socials ask second (the cost, under a reciprocity frame).
+ * The allday thank-you block — a doorway, not a deal.
  *
- * Failure doctrine (§6): any error at any point renders NOTHING. An
- * extension error here must never disturb the post-purchase moment.
+ * Product rules (PRD addendum, Aug 2026):
+ *  - The customer chooses the LANE at /connect (socials OR share code —
+ *    the either/or screen, driven by the workspace capture mode).
+ *  - This card must never manufacture the expectation of a paid deal,
+ *    and never hands anything out itself.
+ *
+ * Failure doctrine (kept from the original build spec §6): any error
+ * renders NOTHING — never disturb the post-purchase moment. This card is
+ * fully static (no network calls), so the only remaining failure mode is
+ * the render itself, which the try/catch absorbs.
+ *
+ * DEMO NOTE: links to the localhost workspace. Swap APP_URL on deploy.
+ * The proxy-backed original (gift + inline opt-in) lives in git history —
+ * it predates the either/or rule and needs its backend hosted.
  */
+
+const APP_URL = "http://localhost:3000";
+
 export default reactExtension("purchase.thank-you.block.render", () => (
   <ThankYouCard />
 ));
 
-interface ThankYouData {
-  enabled?: boolean;
-  code?: string | null;
-  discountType?: string;
-  discountValue?: number | null;
-  consentText?: string;
-}
-
-function rewardText(data: ThankYouData): string {
-  if (data.discountType === "free_shipping") return "free shipping";
-  if (data.discountType === "fixed_amount" && data.discountValue != null)
-    return `${data.discountValue} off`;
-  if (data.discountValue != null) return `${data.discountValue}% off`;
-  return "a discount";
-}
-
 function ThankYouCard() {
-  const api = useApi<"purchase.thank-you.block.render">();
-  const shop = useShop();
-  const confirmation = useSubscription(api.orderConfirmation);
-  const orderId = confirmation?.order?.id;
-
-  const [data, setData] = useState<ThankYouData | null>(null);
-  const [failed, setFailed] = useState(false);
-
-  const proxyBase = `https://${shop.myshopifyDomain}/apps/allday`;
-
-  useEffect(() => {
-    if (!orderId) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await fetch(`${proxyBase}/thank-you`, {
-          method: "POST",
-          // text/plain keeps this a CORS simple request (no preflight)
-          headers: { "Content-Type": "text/plain;charset=UTF-8" },
-          body: JSON.stringify({ orderId }),
-        });
-        const json = await res.json();
-        if (!cancelled) setData(json);
-      } catch {
-        if (!cancelled) setFailed(true);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [orderId, proxyBase]);
-
-  // Nothing to show (yet, or ever) — render nothing, never an error state.
-  if (failed || !data?.enabled || !data?.code) return null;
-
-  return (
-    <BlockStack border="base" cornerRadius="base" padding="base" spacing="base">
-      <GiftSection data={data} shopDomain={shop.myshopifyDomain} />
-      <OptInSection
-        proxyBase={proxyBase}
-        orderId={String(orderId)}
-        consentText={data.consentText}
-      />
-    </BlockStack>
-  );
-}
-
-function GiftSection({
-  data,
-  shopDomain,
-}: {
-  data: ThankYouData;
-  shopDomain: string;
-}) {
-  const shareUrl = `https://${shopDomain}/discount/${data.code}`;
-  return (
-    <BlockStack spacing="tight">
-      <Heading level={2}>Your personal code</Heading>
-      <TextBlock>
-        Share it with friends — they get {rewardText(data)} on their first
-        order with your code.
-      </TextBlock>
-      <InlineStack spacing="tight" blockAlignment="center">
-        <Heading level={1}>{data.code}</Heading>
-        <Link to={shareUrl} external>
-          Share your link
-        </Link>
-      </InlineStack>
-    </BlockStack>
-  );
-}
-
-const PLATFORM_OPTIONS = [
-  { value: "instagram", label: "Instagram" },
-  { value: "tiktok", label: "TikTok" },
-  { value: "youtube", label: "YouTube" },
-  { value: "other", label: "Other" },
-];
-
-function OptInSection({
-  proxyBase,
-  orderId,
-  consentText,
-}: {
-  proxyBase: string;
-  orderId: string;
-  consentText?: string;
-}) {
-  const [platform, setPlatform] = useState("instagram");
-  const [handle, setHandle] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [done, setDone] = useState(false);
-  const [hidden, setHidden] = useState(false);
-
-  if (hidden) return null;
-
-  if (done) {
-    return (
-      <TextBlock appearance="subdued">
-        Thanks — we’ll be in touch about collabs. You can withdraw anytime.
-      </TextBlock>
-    );
+  try {
+    return <CardInner />;
+  } catch {
+    return null;
   }
+}
 
-  const submit = async () => {
-    if (!handle.trim() || submitting) return;
-    setSubmitting(true);
-    try {
-      const res = await fetch(`${proxyBase}/opt-in`, {
-        method: "POST",
-        headers: { "Content-Type": "text/plain;charset=UTF-8" },
-        body: JSON.stringify({ orderId, platform, handle }),
-      });
-      const json = await res.json();
-      if (json?.ok) setDone(true);
-      else setHidden(true); // silent per failure doctrine
-    } catch {
-      setHidden(true);
-    } finally {
-      setSubmitting(false);
-    }
-  };
+function CardInner() {
+  const api = useApi<"purchase.thank-you.block.render">();
+  const confirmation = useSubscription(api.orderConfirmation);
+  const orderNumber = confirmation?.number ?? "";
+
+  const connectUrl = `${APP_URL}/connect${orderNumber ? `?order_number=${encodeURIComponent(orderNumber)}` : ""}`;
 
   return (
-    <BlockStack spacing="tight">
-      <Text emphasis="bold">Create content? Get collab offers.</Text>
-      <InlineStack spacing="tight">
-        <Select
-          label="Platform"
-          value={platform}
-          onChange={setPlatform}
-          options={PLATFORM_OPTIONS}
-        />
-        <TextField label="@handle" value={handle} onChange={setHandle} />
-      </InlineStack>
-      <Button kind="secondary" loading={submitting} onPress={submit}>
-        Connect
-      </Button>
-      <TextBlock appearance="subdued" size="small">
-        {consentText ??
-          "By connecting, you agree this store may use your handle to recognize you as a customer and contact you about collaborations. Withdraw anytime."}
+    <BlockStack border="base" cornerRadius="base" padding="base" spacing="tight">
+      <Heading level={2}>Your order comes with a perk</Heading>
+      <TextBlock>
+        Creators can connect their socials for paid collabs — or grab a share
+        code that gives friends 10% off. One choice, then you&apos;re done.
       </TextBlock>
+      <Link to={connectUrl} external>
+        Choose your perk
+      </Link>
+      <Text appearance="subdued" size="small">
+        Optional, and not a commitment — on either side.
+      </Text>
     </BlockStack>
   );
 }

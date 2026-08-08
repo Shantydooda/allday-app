@@ -6,9 +6,6 @@ handle = "allday-thank-you"
 uid = "fc9dcc13-07bb-0a8c-d4cf-83e628e5fea054528f54"
 type = "ui_extension"
 
-  [extensions.capabilities]
-  network_access = true
-
   [[extensions.targeting]]
   module = "./src/Checkout.tsx"
   target = "purchase.thank-you.block.render"
